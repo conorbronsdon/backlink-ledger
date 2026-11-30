@@ -607,6 +607,25 @@ class MalformedInput(unittest.TestCase):
         out = bl.check_entry(entry(), TODAY, page(html))
         self.assertEqual(out["status"], "live")
 
+    def test_page_the_parser_cannot_read_is_a_recorded_failure_not_a_crash(self):
+        from unittest import mock
+        with mock.patch.object(bl, "parse_links", side_effect=AssertionError("unexpected '[' char")):
+            for status in ("promised", "live"):
+                out = bl.check_entry(entry(status=status), TODAY, page("<![1]>"))
+                self.assertEqual(out["status"], status)
+                self.assertEqual(out["last_check"]["error"], "page could not be parsed: AssertionError")
+                self.assertIsNone(out["last_check"]["found"])
+        # Whatever this Python's parser does with the markup, the entry is still checked.
+        out = bl.check_entry(entry(), TODAY, page('<![1]><![foo[ x ]]><a href="https://example.org/">x</a>'))
+        self.assertIn(out["status"], ("live", "promised"))
+
+    def test_pipes_in_evidence_and_who_declined_cannot_split_the_row(self):
+        e = entry(evidence="https://mail.example/t?a|b",
+                  no_follow_up={"date": "2026-01-10", "by": "Sam | Jo", "reason": "x"})
+        row = next(line for line in bl.render_summary({"records": []}, {"entries": [e]}, TODAY).splitlines()
+                   if line.startswith("| promised"))
+        self.assertEqual(row.count("|"), 7)
+
     def test_page_url_that_is_not_http_is_a_recorded_failure(self):
         for bad in ("partner.example/press", "ftp://partner.example/x", "http://[x"):
             with self.subTest(page_url=bad):
@@ -635,7 +654,11 @@ class MalformedInput(unittest.TestCase):
                  '{"site": "example.org", "entries": [{"label": "no id"}]}',
                  '{"site": "example.org", "entries": [{"id": "x", "page_url": 123}]}',
                  '{"site": "example.org", "entries": [{"id": "x"}, {"id": "x"}]}',
-                 '{"site": "example.org", "entries": [{"id": "x", "promised_on": "20260105"}]}']
+                 '{"site": "example.org", "entries": [{"id": "x", "promised_on": "20260105"}]}',
+                 '{"site": "example.org", "entries": [{"id": "x", "expected_target": 123}]}',
+                 '{"site": 123, "entries": []}',
+                 '{"site": "not a host", "entries": []}',
+                 '[{"id": "x"}]']
         for content in cases:
             for command in ("summary", "check"):
                 with self.subTest(content=content, command=command), TemporaryDirectory() as tmp:

@@ -11,7 +11,7 @@ if [ -f "$pidfile" ]; then
   old=$(cat "$pidfile" 2>/dev/null || true)
   case "$old" in
     ''|*[!0-9]*) ;;
-    *) if tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q "http.server 8765"; then kill "$old" 2>/dev/null || true; fi ;;
+    *) if ps -p "$old" -o args= 2>/dev/null | grep -q "http.server 8765"; then kill "$old" 2>/dev/null || true; sleep 1; fi ;;
   esac
 fi
 work=$(mktemp -d)

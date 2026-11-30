@@ -328,8 +328,9 @@ def validate_ledger(ledger) -> list[dict]:
         if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
             raise ValueError("every ledger entry needs a string id")
         ids.append(entry["id"])
-        if entry.get("page_url") is not None and not isinstance(entry["page_url"], str):
-            raise ValueError(f"ledger entry {entry['id']!r}: page_url must be a string or null")
+        for field in ("page_url", "expected_target"):
+            if entry.get(field) is not None and not isinstance(entry[field], str):
+                raise ValueError(f"ledger entry {entry['id']!r}: {field} must be a string or null")
         entry_status(entry)
         _check_no_follow_up(entry)
         _as_date(entry.get("promised_on"))
@@ -366,8 +367,14 @@ def check_entry(entry: dict, today: date, fetcher=fetch_page) -> dict:
         if got.get("error") or got.get("http_status") != 200 or got.get("html") is None:
             result["error"] = got.get("error") or f"HTTP {got.get('http_status')}"
         else:
-            parsed = parse_links(got["html"], got.get("final_url") or page_url)
-            if parsed["links"]:
+            try:
+                parsed = parse_links(got["html"], got.get("final_url") or page_url)
+            except Exception as e:  # html.parser asserts on some markup before Python 3.13
+                parsed = None
+                result["error"] = f"page could not be parsed: {type(e).__name__}"
+            if parsed is None:
+                pass
+            elif parsed["links"]:
                 result["links"] = parsed["links"]
                 result["found"] = True
                 result["evidence_type"] = "anchor"
@@ -783,7 +790,7 @@ def render_summary(history: dict, ledger: dict, today: date) -> str:
                      f"{m['dofollow_referring_domains']} dofollow{extra}; {m['live']} live, "
                      f"{m['promised']} promised, {m['lost']} lost, {m['overdue']} overdue |")
         elif source == "gsc_manual_export":
-            L.append(f"| {label} | {last['date']} | {m['referring_domains']:,} | {m['linking_pages']:,} (linking pages) | {last.get('note', '')} |")
+            L.append(f"| {label} | {last['date']} | {m['referring_domains']:,} | {m['linking_pages']:,} (linking pages) | {_cell(last.get('note', ''))} |")
         else:
             L.append(f"| {label} | {last['date']} | {m['referring_domains']:,} | {m['backlinks']:,} | {m['target_pages']} of our pages linked |")
 
@@ -805,7 +812,7 @@ def render_summary(history: dict, ledger: dict, today: date) -> str:
             status += f" ⚠ overdue ({(today - _as_date(e['promised_on'])).days}d)"
         elif follow_up_declined(e):
             nf = e["no_follow_up"] if isinstance(e["no_follow_up"], dict) else {}
-            status += f" (no follow-up: {nf.get('by', 'owner')}, {nf.get('date', '?')})"
+            status += f" (no follow-up: {_cell(nf.get('by', 'owner'))}, {nf.get('date', '?')})"
         label = _cell(e.get("label") or e["id"])
         page = f"[{label}]({_cell(e['page_url'])})" if e.get("page_url") else label + " (no page yet)"
         if chk.get("found"):
@@ -824,7 +831,7 @@ def render_summary(history: dict, ledger: dict, today: date) -> str:
                 when += f" ({chk['error']})"
         else:
             when = "never"
-        evidence = f"[source]({e['evidence']})" if e.get("evidence") else "—"
+        evidence = f"[source]({_cell(e['evidence'])})" if e.get("evidence") else "—"
         L.append(f"| {status} | {page} | {e.get('promised_on') or '—'} | {found} | {when} | {evidence} |")
     L.append("")
     return "\n".join(L)
@@ -844,14 +851,17 @@ def write_summary(root: Path, today: date) -> Path:
 
 def resolve_site(root: Path, arg_site: str | None) -> str:
     """--site wins; otherwise the ledger's "site" field. No guess, no default."""
-    ledger = load_json(data_dir(root) / "ledger.json", None) or {}
+    ledger = load_json(data_dir(root) / "ledger.json", None)
+    if ledger is None:
+        ledger = {}
+    if not isinstance(ledger, dict):
+        raise ValueError('ledger.json must be an object with an "entries" list')
     site = arg_site or ledger.get("site")
+    if site is not None and not isinstance(site, str):
+        raise ValueError('"site" in ledger.json must be a string such as "example.org"')
     if not site:
         raise SystemExit('no site: add "site": "example.org" to ledger.json or pass --site')
-    try:
-        return set_site(site)
-    except ValueError as e:
-        raise SystemExit(str(e)) from None
+    return set_site(site)
 
 
 def main(argv=None) -> int:
