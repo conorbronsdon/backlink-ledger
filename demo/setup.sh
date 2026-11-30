@@ -6,7 +6,14 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 pidfile="${TMPDIR:-/tmp}/backlink-ledger-demo.pid"
 # A server left by an earlier run would keep port 8765 and serve its old page.
-if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
+# Only that server is stopped: the recorded PID must still be an http.server.
+if [ -f "$pidfile" ]; then
+  old=$(cat "$pidfile" 2>/dev/null || true)
+  case "$old" in
+    ''|*[!0-9]*) ;;
+    *) if tr '\0' ' ' < "/proc/$old/cmdline" 2>/dev/null | grep -q "http.server 8765"; then kill "$old" 2>/dev/null || true; fi ;;
+  esac
+fi
 work=$(mktemp -d)
 mkdir -p "$work/partner" "$work/backlinks"
 cp "$repo/backlink_ledger.py" "$work/"

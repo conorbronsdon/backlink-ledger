@@ -52,7 +52,7 @@ On macOS and Linux the command may be `python3`. The example entries point at re
 | `kind` | Free text for your own grouping, such as `guest-site`, `listicle`, `directory`, `newsletter` |
 | `page_url` | The page that should carry the link. `null` while no page has been named; the entry stays promised and nothing is fetched |
 | `expected_target` | The URL on your site that you asked for. The check reports whether any link found starts with it, ignoring query strings. It is a plain prefix match, so end it with `/` to keep `/episodes/1` from matching `/episodes/12-partner/` |
-| `promised_on` | Date of the promise, or of the "it's live" message |
+| `promised_on` | Date of the promise, or of the "it's live" message, as `YYYY-MM-DD` |
 | `source`, `evidence`, `note` | Where the promise came from and anything a reader needs |
 | `no_follow_up` | Set when you decide not to chase a link: `{"date": "YYYY-MM-DD", "by": "...", "reason": "..."}`, or `true` as shorthand |
 

@@ -35,7 +35,7 @@ META_NOFOLLOW_PAGE = """<html><head><meta name="robots" content="index, nofollow
 <body><a href="https://example.org/">our site</a></body></html>"""
 
 NO_LINK_PAGE = """<html><body><p>We love the Example Show, find it on
-<a href="https://podcasts.example/show/abc">Spotify</a> or
+<a href="https://podcasts.example/show/abc">another app</a> or
 <a href="https://notexample.org/">a lookalike</a> or
 <a href="https://example.org.evil.example/">a spoof</a>.</p></body></html>"""
 
@@ -269,7 +269,7 @@ class Overdue(unittest.TestCase):
 
     def test_declined_follow_up_is_never_overdue_and_says_so_in_the_summary(self):
         declined = entry(promised_on="2026-01-01",
-                         no_follow_up={"date": "2026-11-25", "by": "Sam", "reason": "already did a LinkedIn post"})
+                         no_follow_up={"date": "2026-11-25", "by": "Sam", "reason": "they already shared it elsewhere"})
         self.assertFalse(bl.is_overdue(declined, TODAY))
         self.assertEqual(bl.ledger_counts([declined], TODAY)["overdue"], 0)
         summary = bl.render_summary({"records": []}, {"entries": [declined]}, TODAY)
@@ -504,7 +504,7 @@ class History(unittest.TestCase):
     def test_duplicate_ledger_ids_are_refused(self):
         d = self.root
         (d / "ledger.json").write_text(json.dumps({"entries": [entry(), entry()]}), encoding="utf-8")
-        with self.assertRaises(SystemExit):
+        with self.assertRaisesRegex(ValueError, "ids must be unique"):
             bl.run_check(self.root, TODAY, page(DOFOLLOW_PAGE))
 
 
@@ -595,6 +595,79 @@ class Hardening(unittest.TestCase):
             self.assertEqual(bl.main([*base[:1], str(bad), *base[1:]]), 1)
             self.assertEqual(bl.main([*base[:1], str(Path(tmp) / "absent.csv"), *base[1:]]), 1)
             self.assertFalse((Path(tmp) / "history.json").exists())
+
+
+class MalformedInput(unittest.TestCase):
+    def test_malformed_hrefs_and_base_on_a_page_are_skipped_not_fatal(self):
+        html = ('<base href="http://[x"><a href="https://[oops">bad</a>'
+                '<a href="https://example.org/ok">good</a>'
+                '<script>var u = "https://example.org/data";</script>')
+        got = bl.parse_links(html, "https://example.com/p")
+        self.assertEqual([link["href"] for link in got["links"]], ["https://example.org/ok"])
+        out = bl.check_entry(entry(), TODAY, page(html))
+        self.assertEqual(out["status"], "live")
+
+    def test_page_url_that_is_not_http_is_a_recorded_failure(self):
+        for bad in ("partner.example/press", "ftp://partner.example/x", "http://[x"):
+            with self.subTest(page_url=bad):
+                got = bl.fetch_page(bad)
+                self.assertEqual(got["error"], "page_url is not an http(s) URL")
+                out = bl.check_entry(entry(status="live", page_url=bad), TODAY)
+                self.assertEqual(out["status"], "live")
+                self.assertEqual(out["last_check"]["error"], "page_url is not an http(s) URL")
+
+    def test_one_bad_entry_does_not_block_the_others(self):
+        with TemporaryDirectory() as tmp:
+            entries = [entry(id="bad", page_url="partner.example/press"),
+                       entry(id="good", page_url="https://example.com/good")]
+            (Path(tmp) / "ledger.json").write_text(
+                json.dumps({"site": "example.org", "entries": entries}), encoding="utf-8")
+            from unittest import mock
+            real = bl.fetch_page
+            with mock.patch.object(bl, "fetch_page",
+                                   lambda url: page(DOFOLLOW_PAGE)(url) if url.startswith("https") else real(url)):
+                counts = bl.run_check(Path(tmp), TODAY)
+            self.assertEqual((counts["live"], counts["promised"]), (1, 1))
+
+    def test_malformed_ledgers_and_dates_exit_1_without_a_traceback(self):
+        cases = ['{"site": "example.org", "entries": [{"id": "x"},]}',          # trailing comma
+                 '{"site": "example.org", "entries": {"id": "x"}}',             # entries not a list
+                 '{"site": "example.org", "entries": [{"label": "no id"}]}',
+                 '{"site": "example.org", "entries": [{"id": "x", "page_url": 123}]}',
+                 '{"site": "example.org", "entries": [{"id": "x"}, {"id": "x"}]}',
+                 '{"site": "example.org", "entries": [{"id": "x", "promised_on": "20260105"}]}']
+        for content in cases:
+            for command in ("summary", "check"):
+                with self.subTest(content=content, command=command), TemporaryDirectory() as tmp:
+                    (Path(tmp) / "ledger.json").write_text(content, encoding="utf-8")
+                    self.assertEqual(bl.main([command, "--dir", tmp, "--date", "2026-01-20"]), 1)
+                    self.assertFalse((Path(tmp) / "summary.md").exists())
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "ledger.json").write_text('{"site": "example.org", "entries": []}', encoding="utf-8")
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", "2026-13-01"]), 1)
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", "20260120"]), 1)
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", "2026-01-20"]), 0)
+
+    def test_ledger_without_entries_key_is_an_empty_ledger(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "ledger.json").write_text('{"site": "example.org"}', encoding="utf-8")
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", "2026-01-20"]), 0)
+            self.assertIn("0 entries", (Path(tmp) / "summary.md").read_text(encoding="utf-8"))
+
+    def test_http_errors_never_echo_the_key(self):
+        from unittest import mock
+        from urllib.error import HTTPError
+        key = "SECRETKEY123"
+        boom = HTTPError(f"https://ssl.bing.com/x?apikey={key}", 403, f"denied for {key}", None, None)
+        with mock.patch.object(bl, "urlopen", side_effect=boom):
+            with self.assertRaises(bl.BingError) as caught:
+                bl.bing_caller(key)("GetLinkCounts", siteUrl="https://example.org/")
+        self.assertEqual(str(caught.exception), "Bing GetLinkCounts HTTP 403")
+
+    def test_bing_rows_that_are_not_objects_are_an_error_not_a_crash(self):
+        call = lambda m, **p: {"Links": ["not-an-object"], "TotalPages": 1}
+        with self.assertRaises(bl.BingError):
+            bl.bing_link_metrics(call)
 
 
 class Site(unittest.TestCase):

@@ -166,16 +166,25 @@ def parse_links(html: str, page_url: str, target: str | None = None) -> dict:
     parser = _AnchorParser()
     parser.feed(html)
     parser.close()
-    base = urljoin(page_url, parser.base_href) if parser.base_href else page_url
+    base = page_url
+    if parser.base_href:
+        try:
+            base = urljoin(page_url, parser.base_href)
+        except ValueError:  # a malformed <base>; fall back to the page's own URL
+            base = page_url
     page_nofollow = any("nofollow" in c or "none" in [t.strip() for t in c.split(",")]
                         for c in parser.robots)
     links, seen = [], set()
     for href, rel in parser.anchors:
         if not href or href.startswith(("#", "mailto:", "javascript:", "tel:")):
             continue
-        absolute = urljoin(base, href)
-        parts = urlsplit(absolute)
-        if parts.scheme not in ("http", "https") or not is_target_host(parts.hostname or "", target):
+        try:
+            absolute = urljoin(base, href)
+            parts = urlsplit(absolute)
+            hostname = parts.hostname or ""
+        except ValueError:  # e.g. "https://[oops": not a link to anyone
+            continue
+        if parts.scheme not in ("http", "https") or not is_target_host(hostname, target):
             continue
         rel_tokens = sorted({t for t in rel.lower().split() if t})
         key = (absolute, tuple(rel_tokens))
@@ -214,7 +223,10 @@ def data_urls(html: str, target: str | None = None) -> list[str]:
     for m in pattern.finditer(html):
         url = (m.group(0).replace(esc_slash, "/").replace(esc_amp, "&")
                .replace("&amp;", "&").rstrip(".,;" + chr(92)))
-        host = urlsplit(url).hostname or ""
+        try:
+            host = urlsplit(url).hostname or ""
+        except ValueError:
+            continue
         if is_target_host(host, target):
             out.append(url)
     return out
@@ -236,9 +248,15 @@ def link_kind(links: list[dict]) -> str | None:
 
 def fetch_page(url: str, timeout: int = 30) -> dict:
     """GET a page. Never raises for HTTP/network failure; returns the outcome."""
-    req = Request(url, headers={"User-Agent": USER_AGENT,
-                                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-                                "Accept-Language": "en-US,en;q=0.8"})
+    try:
+        if not isinstance(url, str) or urlsplit(url).scheme not in ("http", "https"):
+            raise ValueError("not an http(s) URL")
+        req = Request(url, headers={"User-Agent": USER_AGENT,
+                                    "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+                                    "Accept-Language": "en-US,en;q=0.8"})
+    except ValueError:
+        return {"http_status": None, "final_url": url if isinstance(url, str) else None, "html": None,
+                "truncated": False, "error": "page_url is not an http(s) URL"}
     try:
         with urlopen(req, timeout=timeout) as resp:
             raw = resp.read(MAX_PAGE_BYTES + 1)
@@ -290,9 +308,35 @@ def write_json(path: Path, obj) -> None:
 
 
 def _as_date(value) -> date | None:
+    """A YYYY-MM-DD date (a trailing time is ignored). Other forms that newer
+    Pythons accept, such as 20260105, are refused so every version agrees."""
     if not value:
         return None
-    return date.fromisoformat(str(value)[:10])
+    text = str(value)[:10]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ValueError(f"not a YYYY-MM-DD date: {value!r}")
+    return date.fromisoformat(text)
+
+
+def validate_ledger(ledger) -> list[dict]:
+    """Entries of a well-formed ledger, or a ValueError naming the problem."""
+    if not isinstance(ledger, dict) or not isinstance(ledger.get("entries", []), list):
+        raise ValueError('ledger.json must be an object with an "entries" list')
+    entries = ledger.get("entries", [])
+    ids = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"]:
+            raise ValueError("every ledger entry needs a string id")
+        ids.append(entry["id"])
+        if entry.get("page_url") is not None and not isinstance(entry["page_url"], str):
+            raise ValueError(f"ledger entry {entry['id']!r}: page_url must be a string or null")
+        entry_status(entry)
+        _check_no_follow_up(entry)
+        _as_date(entry.get("promised_on"))
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise ValueError(f"ledger ids must be unique; repeated: {dupes}")
+    return entries
 
 
 def check_entry(entry: dict, today: date, fetcher=fetch_page) -> dict:
@@ -437,10 +481,7 @@ def run_check(root: Path, today: date, fetcher=None, only_id: str | None = None)
     ledger = load_json(path, None)
     if ledger is None:
         raise SystemExit(f"missing {path}; nothing to check")
-    ids = [e.get("id") for e in ledger["entries"]]
-    dupes = sorted({i for i in ids if ids.count(i) > 1})
-    if dupes or None in ids:
-        raise SystemExit(f"ledger ids must be present and unique; problems: {dupes or 'missing id'}")
+    ids = [e["id"] for e in validate_ledger(ledger)]
     if only_id is not None:
         if only_id not in ids:
             raise SystemExit(f"no ledger entry with id {only_id!r}")
@@ -585,7 +626,7 @@ def bing_link_metrics(call, site: str | None = None) -> dict:
     sources = set()
     for t in targets:
         backlinks += _int_field(t, "Count", "GetLinkCounts")
-        if not isinstance(t.get("Url"), str) or not t["Url"]:
+        if not isinstance(t, dict) or not isinstance(t.get("Url"), str) or not t["Url"]:
             raise BingError("Bing GetLinkCounts row has no Url")
         for d in _paged(call, "GetUrlLinks", "Details", siteUrl=site, link=t["Url"]):
             src = d.get("Url") if isinstance(d, dict) else None
@@ -705,8 +746,7 @@ def _cell(text) -> str:
 def render_summary(history: dict, ledger: dict, today: date) -> str:
     # Every command ends here, so a malformed hand edit stops `summary`,
     # `count` and `import-gsc` too, not only `check`.
-    for e in ledger.get("entries", []):
-        _check_no_follow_up(e)
+    validate_ledger(ledger)
     site = _target()
     recs = [r for r in history.get("records", []) if r.get("site") == site]
     L = [f"# Backlinks: {site}",
@@ -828,11 +868,14 @@ def main(argv=None) -> int:
     if args.id and args.command != "check":
         ap.error("--id only applies to check")
     root = Path(args.dir)
-    today = date.fromisoformat(args.date) if args.date else date.today()
-    resolve_site(root, args.site)
     try:
+        today = _as_date(args.date) if args.date else date.today()
+        resolve_site(root, args.site)
         return _run_command(ap, args, root, today)
-    except ValueError as e:  # a malformed ledger or export: say what, no traceback
+    except json.JSONDecodeError as e:
+        print(f"backlink-ledger: a JSON file in {root} is not valid JSON (line {e.lineno})", file=sys.stderr)
+        return 1
+    except ValueError as e:  # a malformed ledger, date or export: say what, no traceback
         print(f"backlink-ledger: {e}", file=sys.stderr)
         return 1
 

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "site": "example.org",
-  "about": "Backlink ledger: every link to the site that someone promised or said is live. You edit id, label, kind, page_url, expected_target, promised_on, source, evidence, note and no_follow_up. `backlink_ledger.py check` writes status, last_check, transitions, first_verified_live and last_verified_live.",
+  "about": "Backlink ledger: every link to the site that someone promised or said is live. You edit id, label, kind, page_url, expected_target, promised_on, source, evidence, note and no_follow_up. `backlink_ledger.py check` writes status, last_check, transitions, first_verified_live, last_verified_live and last_live_evidence.",
   "entries": [
     {
       "id": "partner-press-page",
