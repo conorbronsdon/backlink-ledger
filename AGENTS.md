@@ -17,4 +17,4 @@ Run `python -m unittest discover -s tests`. When you change a state rule, change
 
 ## Data in this repo
 
-`examples/ledger.json` uses reserved example domains. Do not add real sites, people or email links to examples or tests.
+`examples/ledger.json` and the tests use reserved example domains. Do not add real sites, people or email links to examples or tests.

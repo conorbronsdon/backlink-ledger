@@ -4,6 +4,9 @@
 # Prints the working directory. Nothing here touches the network.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
+pidfile="${TMPDIR:-/tmp}/backlink-ledger-demo.pid"
+# A server left by an earlier run would keep port 8765 and serve its old page.
+if [ -f "$pidfile" ]; then kill "$(cat "$pidfile")" 2>/dev/null || true; fi
 work=$(mktemp -d)
 mkdir -p "$work/partner" "$work/backlinks"
 cp "$repo/backlink_ledger.py" "$work/"
@@ -26,4 +29,5 @@ cat > "$work/backlinks/ledger.json" <<'JSON'
 JSON
 # Fully detached, so a caller using $(...) is not left waiting on the server.
 python3 -m http.server 8765 --bind 127.0.0.1 --directory "$work/partner" </dev/null >/dev/null 2>&1 &
+echo $! > "$pidfile"
 echo "$work"

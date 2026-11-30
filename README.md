@@ -37,7 +37,9 @@ cp examples/ledger.json backlinks/ledger.json   # then edit: your site, your ent
 python backlink_ledger.py check                  # fetch every page, update statuses
 ```
 
-`check` rewrites `backlinks/ledger.json` with what it found and regenerates `backlinks/summary.md`. Commit both. Run it weekly from cron or Task Scheduler.
+On macOS and Linux the command may be `python3`. The example entries point at reserved example domains, so an unedited run reports that no page could be fetched and exits 1.
+
+`check` rewrites `backlinks/ledger.json` with what it found, records the day's figure in `backlinks/history.json` and regenerates `backlinks/summary.md`. Commit all three. Run it weekly from cron or Task Scheduler.
 
 ## The ledger
 
@@ -111,13 +113,14 @@ python backlink_ledger.py import-gsc FILE.csv --date YYYY-MM-DD
 python backlink_ledger.py summary              # regenerate summary.md
 ```
 
-`--dir DIR` picks the data directory (default `backlinks`). `--site HOST` overrides the ledger's `site` field. The exit code is 1 when a count source failed or no ledger page could be fetched.
+`--dir DIR` picks the data directory (default `backlinks`). `--site HOST` overrides the ledger's `site` field. The exit code is 1 when a count source failed, when a full `check` could not fetch any ledger page, or when the ledger or an export is malformed. `check --id` exits 0 even if that one page could not be fetched; the failure is recorded on the entry.
 
 ## What it does not do
 
 - It does not discover links you weren't told about. Use the Bing and Search Console counts for that.
 - It does not run JavaScript, log in, or get past bot protection. A page it cannot read keeps its last state.
 - It does not send follow-up emails. It tells you which promises are overdue.
+- It does not tell your own pages from other people's. A `page_url` on your own domain or a subdomain of it, or one that redirects there, counts its navigation links as live backlinks. List other sites only.
 
 ## Development
 

@@ -35,7 +35,7 @@ META_NOFOLLOW_PAGE = """<html><head><meta name="robots" content="index, nofollow
 <body><a href="https://example.org/">our site</a></body></html>"""
 
 NO_LINK_PAGE = """<html><body><p>We love the Example Show, find it on
-<a href="https://open.spotify.com/show/abc">Spotify</a> or
+<a href="https://podcasts.example/show/abc">Spotify</a> or
 <a href="https://notexample.org/">a lookalike</a> or
 <a href="https://example.org.evil.example/">a spoof</a>.</p></body></html>"""
 
@@ -207,6 +207,27 @@ class CheckEntry(unittest.TestCase):
         slashed = bl.check_entry(entry(expected_target="https://example.org/episodes/1/"), TODAY, page(html))
         self.assertFalse(slashed["last_check"]["expected_target_found"])
 
+    def test_lost_entry_whose_page_still_has_no_link_stays_lost(self):
+        out = bl.check_entry(entry(status="lost"), TODAY, page(NO_LINK_PAGE))
+        self.assertEqual(out["status"], "lost")
+        self.assertNotIn("transitions", out)
+        self.assertFalse(bl.is_overdue(out, TODAY))
+
+    def test_first_verified_live_is_kept_when_a_live_link_is_seen_again(self):
+        seen = entry(status="live", first_verified_live="2026-09-01", last_verified_live="2026-09-20")
+        out = bl.check_entry(seen, TODAY, page(DOFOLLOW_PAGE))
+        self.assertEqual(out["first_verified_live"], "2026-09-01")
+        self.assertEqual(out["last_verified_live"], "2026-10-03")
+
+    def test_truncated_page_without_a_link_leaves_promised_and_lost_alone(self):
+        truncated = lambda url: {"http_status": 200, "final_url": url, "html": NO_LINK_PAGE,
+                                 "truncated": True, "error": None}
+        for status in ("promised", "lost"):
+            with self.subTest(status=status):
+                out = bl.check_entry(entry(status=status), TODAY, truncated)
+                self.assertEqual(out["status"], status)
+                self.assertNotIn("transitions", out)
+
     def test_entry_without_page_url_is_unverifiable_not_lost(self):
         out = bl.check_entry(entry(page_url=None), TODAY, page(DOFOLLOW_PAGE))
         self.assertEqual(out["status"], "promised")
@@ -282,8 +303,7 @@ class Overdue(unittest.TestCase):
             d = bl.data_dir(Path(tmp))
             (d / "ledger.json").write_text(json.dumps(
                 {"site": "example.org", "entries": [entry(promised_on="2026-01-01", no_follow_up="true")]}))
-            with self.assertRaises(ValueError):
-                bl.main(["summary", "--dir", tmp, "--date", TODAY.isoformat()])
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", TODAY.isoformat()]), 1)
             self.assertFalse((d / "summary.md").exists())
 
     def test_declined_follow_up_still_goes_live_when_the_link_appears(self):
@@ -338,8 +358,8 @@ class BingCounts(unittest.TestCase):
                         [{"Url": "https://example.org/podcast/1/", "Count": 2}]],
             url_links={
                 "https://example.org/": [
-                    [{"Url": "https://www.github.com/a"}, {"Url": "https://directory.example/ai-podcasts/"}],
-                    [{"Url": "https://github.com/b"}]],
+                    [{"Url": "https://www.code.example/a"}, {"Url": "https://directory.example/ai-podcasts/"}],
+                    [{"Url": "https://code.example/b"}]],
                 "https://example.org/podcast/1/": [
                     [{"Url": "https://partner-three.example/press"}, {"Url": "https://example.org/x"}]],
             })
@@ -349,7 +369,7 @@ class BingCounts(unittest.TestCase):
         self.assertEqual(pages_asked, [0, 1])
 
     def test_empty_site_is_a_real_zero(self):
-        # The shape Bing returned for example.org on 2026-10-03.
+        # The shape Bing returns for a verified site it has no link data for.
         empty = lambda m, **p: {"Links": [], "TotalPages": 0}
         self.assertEqual(bl.bing_link_metrics(empty),
                          {"backlinks": 0, "referring_domains": 0, "target_pages": 0})
@@ -373,7 +393,7 @@ class BingCounts(unittest.TestCase):
             bl.bing_link_metrics(bing)
 
     def test_total_pages_changing_mid_collection_is_an_error(self):
-        totals = iter([2, bl.MAX_BING_PAGES + 1])
+        totals = iter([2, 3])  # under the cap: only the mismatch can fail it
         shifting = lambda m, **p: {"Links": [], "TotalPages": next(totals)}
         with self.assertRaises(bl.BingError):
             bl.bing_link_metrics(shifting)
@@ -490,7 +510,7 @@ class History(unittest.TestCase):
 
 class GscExport(unittest.TestCase):
     def test_top_linking_sites_export(self):
-        text = "﻿Site,Linking pages,Target pages\ngithub.com,4,1\nwww.directory.example,1,1\ndirectory.example,2,1\n"
+        text = "﻿Site,Linking pages,Target pages\ncode.example,4,1\nwww.directory.example,1,1\ndirectory.example,2,1\n"
         self.assertEqual(bl.parse_gsc_top_linking_sites(text),
                          {"referring_domains": 2, "linking_pages": 7})
 
@@ -498,15 +518,15 @@ class GscExport(unittest.TestCase):
         with self.assertRaises(ValueError):
             bl.parse_gsc_top_linking_sites("Site,Linking pages\n")
         with self.assertRaises(ValueError):
-            bl.parse_gsc_top_linking_sites("Site,Linking pages\ngithub.com,-3\n")
+            bl.parse_gsc_top_linking_sites("Site,Linking pages\ncode.example,-3\n")
 
     def test_export_without_a_linking_pages_column_is_refused(self):
         with self.assertRaises(ValueError):
-            bl.parse_gsc_top_linking_sites("Site,Target pages\ngithub.com,4\n")
+            bl.parse_gsc_top_linking_sites("Site,Target pages\ncode.example,4\n")
 
     def test_non_numeric_count_is_refused(self):
         with self.assertRaises(ValueError):
-            bl.parse_gsc_top_linking_sites("Site,Linking pages\ngithub.com,\n")
+            bl.parse_gsc_top_linking_sites("Site,Linking pages\ncode.example,\n")
 
     def test_unrecognised_header_raises(self):
         with self.assertRaises(ValueError):
@@ -528,6 +548,53 @@ class Summary(unittest.TestCase):
     def test_overdue_promise_is_flagged(self):
         text = bl.render_summary({"records": []}, {"entries": [entry(promised_on="2026-09-18")]}, TODAY)
         self.assertIn("overdue (15d)", text)
+
+
+class Hardening(unittest.TestCase):
+    def test_lookalike_hosts_inside_script_data_are_not_our_links(self):
+        html = ('<script>var a = "https://notexample.org/x"; var b = "https://example.org.evil.example/y";'
+                ' var c = "https:' + BS + '/' + BS + '/notexample.org' + BS + '/z";</script>')
+        got = bl.parse_links(html, "https://example.com/p")
+        self.assertEqual(got["links"], [])
+        self.assertEqual(got["data_links"], [])
+
+    def test_null_status_counts_as_promised_and_unknown_status_is_a_clean_error(self):
+        text = bl.render_summary({"records": []}, {"entries": [entry(status=None)]}, TODAY)
+        self.assertIn("1 entries: 0 live, 1 promised, 0 lost.", text)
+        with self.assertRaisesRegex(ValueError, "unknown status 'pending'"):
+            bl.render_summary({"records": []}, {"entries": [entry(status="pending")]}, TODAY)
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "ledger.json").write_text(json.dumps(
+                {"site": "example.org", "entries": [entry(status="pending")]}), encoding="utf-8")
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", TODAY.isoformat()]), 1)
+            self.assertFalse((Path(tmp) / "summary.md").exists())
+
+    def test_pipe_in_a_found_href_or_label_cannot_split_the_summary_row(self):
+        html = '<a href="https://example.org/a|b">x</a>'
+        checked = bl.check_entry(entry(label="Partner | press"), TODAY, page(html))
+        text = bl.render_summary({"records": []}, {"entries": [checked]}, TODAY)
+        row = next(line for line in text.splitlines() if line.startswith("| live"))
+        self.assertEqual(row.count("|"), 7)
+        self.assertIn("`https://example.org/a%7Cb`", row)
+        self.assertIn("[Partner %7C press]", row)
+
+    def test_summary_file_uses_lf_on_every_platform(self):
+        with TemporaryDirectory() as tmp:
+            (Path(tmp) / "ledger.json").write_text(
+                json.dumps({"site": "example.org", "entries": [entry()]}), encoding="utf-8")
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", TODAY.isoformat()]), 0)
+            data = (Path(tmp) / "summary.md").read_bytes()
+            self.assertIn(b"# Backlinks: example.org\n", data)
+            self.assertNotIn(b"\r", data)
+
+    def test_bad_gsc_export_is_a_clean_error_not_a_traceback(self):
+        with TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "export.csv"
+            bad.write_text("Site,Target pages\ncode.example,4\n", encoding="utf-8")
+            base = ["import-gsc", "--dir", tmp, "--site", "example.org", "--date", "2026-01-20"]
+            self.assertEqual(bl.main([*base[:1], str(bad), *base[1:]]), 1)
+            self.assertEqual(bl.main([*base[:1], str(Path(tmp) / "absent.csv"), *base[1:]]), 1)
+            self.assertFalse((Path(tmp) / "history.json").exists())
 
 
 class Site(unittest.TestCase):

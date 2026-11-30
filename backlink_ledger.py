@@ -393,15 +393,23 @@ def follow_up_declined(entry: dict) -> bool:
 
 def is_overdue(entry: dict, today: date) -> bool:
     promised = _as_date(entry.get("promised_on"))
-    return (entry.get("status", "promised") == "promised" and promised is not None
+    return (entry_status(entry) == "promised" and promised is not None
             and not follow_up_declined(entry)
             and (today - promised).days > OVERDUE_DAYS)
+
+
+def entry_status(entry: dict) -> str:
+    """The entry's state; absent or null means promised, anything unknown stops the run."""
+    status = entry.get("status") or "promised"
+    if status not in STATES:
+        raise ValueError(f"ledger entry {entry.get('id')!r} has unknown status {status!r}")
+    return status
 
 
 def ledger_counts(entries: list[dict], today: date) -> dict:
     counts = {s: 0 for s in STATES}
     for e in entries:
-        counts[e.get("status", "promised")] += 1
+        counts[entry_status(e)] += 1
     # Only links seen on THIS check count toward the domain figures. A live
     # entry whose page could not be fetched keeps its state but is reported
     # as unverified rather than counted on old evidence.
@@ -689,6 +697,11 @@ SOURCE_LABELS = {
 }
 
 
+def _cell(text) -> str:
+    """Text for one Markdown table cell: a pipe or newline must not split the row."""
+    return str(text).replace("|", "%7C").replace("\r", " ").replace("\n", " ")
+
+
 def render_summary(history: dict, ledger: dict, today: date) -> str:
     # Every command ends here, so a malformed hand edit stops `summary`,
     # `count` and `import-gsc` too, not only `check`.
@@ -745,17 +758,18 @@ def render_summary(history: dict, ledger: dict, today: date) -> str:
           "| Status | Page | Promised | Link we found | Last check | Evidence |",
           "|---|---|---|---|---|---|"]
     order = {"lost": 0, "promised": 1, "live": 2}
-    for e in sorted(entries, key=lambda e: (order.get(e.get("status"), 3), e.get("promised_on") or "", e["id"])):
+    for e in sorted(entries, key=lambda e: (order[entry_status(e)], e.get("promised_on") or "", e["id"])):
         chk = e.get("last_check") or {}
-        status = e.get("status", "promised")
+        status = entry_status(e)
         if is_overdue(e, today):
             status += f" ⚠ overdue ({(today - _as_date(e['promised_on'])).days}d)"
         elif follow_up_declined(e):
             nf = e["no_follow_up"] if isinstance(e["no_follow_up"], dict) else {}
             status += f" (no follow-up: {nf.get('by', 'owner')}, {nf.get('date', '?')})"
-        page = f"[{e.get('label') or e['id']}]({e['page_url']})" if e.get("page_url") else (e.get("label") or e["id"]) + " (no page yet)"
+        label = _cell(e.get("label") or e["id"])
+        page = f"[{label}]({_cell(e['page_url'])})" if e.get("page_url") else label + " (no page yet)"
         if chk.get("found"):
-            hrefs = ", ".join(f"`{link['href']}`" for link in chk["links"][:3])
+            hrefs = ", ".join(f"`{_cell(link['href'])}`" for link in chk["links"][:3])
             more = f" +{len(chk['links']) - 3}" if len(chk["links"]) > 3 else ""
             found = f"{chk['link_kind']}: {hrefs}{more}"
             if chk.get("expected_target_found") is False:
@@ -781,7 +795,8 @@ def write_summary(root: Path, today: date) -> Path:
     text = render_summary(load_json(d / "history.json", {"records": []}),
                           load_json(d / "ledger.json", {"entries": []}), today)
     out = d / "summary.md"
-    out.write_text(text, encoding="utf-8")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(text.encode("utf-8"))  # LF on every platform, like the JSON files
     return out
 
 
@@ -815,12 +830,23 @@ def main(argv=None) -> int:
     root = Path(args.dir)
     today = date.fromisoformat(args.date) if args.date else date.today()
     resolve_site(root, args.site)
+    try:
+        return _run_command(ap, args, root, today)
+    except ValueError as e:  # a malformed ledger or export: say what, no traceback
+        print(f"backlink-ledger: {e}", file=sys.stderr)
+        return 1
+
+
+def _run_command(ap, args, root: Path, today: date) -> int:
     failed = False
 
     if args.command == "import-gsc":
         if not args.csv:
             ap.error("import-gsc needs the exported CSV path")
-        rec = run_import_gsc(root, Path(args.csv), today)
+        try:
+            rec = run_import_gsc(root, Path(args.csv), today)
+        except OSError as e:
+            raise ValueError(f"cannot read the export: {type(e).__name__}") from None
         print(f"gsc_manual_export {rec['date']}: {rec['metrics']}")
     if args.command in ("run", "count"):
         for rec in run_count(root, today):
