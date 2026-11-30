@@ -9,6 +9,11 @@
   <a href="https://x.com/ConorBronsdon"><img src="https://img.shields.io/badge/X-@ConorBronsdon-black?style=flat-square" alt="X: @ConorBronsdon"></a>
 </p>
 
+<p align="center">
+  <img src="docs/demo.gif" width="820"
+       alt="Terminal demo: backlink-ledger checks a partner's press page and records the promised link as live and dofollow. After the page is redesigned without the link, the next check records the same entry as lost." />
+</p>
+
 A single-file Python CLI for a small publisher: a podcast, a newsletter, a blog, an open source project. It keeps a ledger of every link to your site that someone promised or said was live, fetches each page, and records what it found. It also keeps a dated count of referring domains from the free sources. Standard library only, no account, no crawler.
 
 ## The problem
@@ -81,7 +86,7 @@ Some sites ship their links inside a JSON payload and build the `<a>` in the bro
 | `gsc_manual_export` | Referring domains and linking pages from Google Search Console | A CSV you export by hand |
 | `backlink_ledger` | Referring domains this tool verified itself, and how many are dofollow | Nothing |
 
-A source that fails writes a record with `status: "error"` and no metrics, so a broken reader never looks like a real zero. Without a Bing key, the two Bing sources record an error and everything else still works.
+A source that fails writes a record with `status: "error"` and no metrics, so a broken reader never looks like a real zero. Without a Bing key, the two Bing sources record an error, `run` and `count` exit 1, and the ledger check and summary still complete. Use `check` on its own if you never want the Bing sources.
 
 Set the key with `BING_WEBMASTER_API_KEY`, or point `BING_WEBMASTER_API_KEY_FILE` at a file that holds it. The key is never printed, logged or written.
 
@@ -119,6 +124,8 @@ python backlink_ledger.py summary              # regenerate summary.md
 ```bash
 python -m unittest discover -s tests
 ```
+
+The demo GIF is recorded from `demo.tape` with [vhs](https://github.com/charmbracelet/vhs). `demo/setup.sh` builds the local page and ledger it uses.
 
 The tests use fixture pages and fake Bing responses. They make no network calls.
 

@@ -67,6 +67,8 @@ for _stream in (sys.stdout, sys.stderr):
     if hasattr(_stream, "reconfigure"):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
+__version__ = "0.1.0"
+
 DEFAULT_DIR = Path("backlinks")
 # The site whose backlinks are tracked. Set once per run by set_site(), from
 # the ledger's "site" field or --site. Functions that take target=None use it.
@@ -799,6 +801,7 @@ def resolve_site(root: Path, arg_site: str | None) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--version", action="version", version=f"backlink-ledger {__version__}")
     ap.add_argument("command", choices=["run", "count", "check", "import-gsc", "summary"])
     ap.add_argument("csv", nargs="?", help="GSC export CSV (import-gsc)")
     ap.add_argument("--date", help="record date (default today; import-gsc: export date)")
