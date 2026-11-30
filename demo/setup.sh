@@ -36,5 +36,6 @@ cat > "$work/backlinks/ledger.json" <<'JSON'
 JSON
 # Fully detached, so a caller using $(...) is not left waiting on the server.
 python3 -m http.server 8765 --bind 127.0.0.1 --directory "$work/partner" </dev/null >/dev/null 2>&1 &
-echo $! > "$pidfile"
+rm -f "$pidfile"  # never write through a link someone left at this path
+(umask 077; echo $! > "$pidfile")
 echo "$work"

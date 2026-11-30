@@ -693,6 +693,35 @@ class MalformedInput(unittest.TestCase):
             bl.bing_link_metrics(call)
 
 
+class PostRelease(unittest.TestCase):
+    def tearDown(self):
+        bl.set_site("example.org")
+
+    def test_ledger_saved_with_a_byte_order_mark_loads(self):
+        with TemporaryDirectory() as tmp:
+            body = json.dumps({"site": "example.org", "entries": [entry()]})
+            (Path(tmp) / "ledger.json").write_bytes(b"\xef\xbb\xbf" + body.encode("utf-8"))
+            self.assertEqual(bl.main(["summary", "--dir", tmp, "--date", TODAY.isoformat()]), 0)
+            self.assertIn("1 entries", (Path(tmp) / "summary.md").read_text(encoding="utf-8"))
+
+    def test_www_site_keeps_www_for_bing_and_folds_it_for_matching(self):
+        self.assertEqual(bl.set_site("www.example.org"), "example.org")
+        self.assertEqual(bl.bing_site(), "https://www.example.org/")
+        got = bl.parse_links('<a href="https://example.org/x">x</a>', "https://example.com/p")
+        self.assertEqual(len(got["links"]), 1)
+        seen = []
+        bl.bing_crawl_inlinks(lambda m, **p: seen.append(p["siteUrl"]) or
+                              [{"Date": "/Date(1764460800000)/", "InLinks": 3}])
+        self.assertEqual(seen, ["https://www.example.org/"])
+        self.assertEqual(bl.set_site("https://Example.org/"), "example.org")
+        self.assertEqual(bl.bing_site(), "https://example.org/")
+
+    def test_empty_200_body_is_read_as_no_link(self):
+        # Documented limit: only a failed fetch or a non-200 keeps the last state.
+        out = bl.check_entry(entry(status="live"), TODAY, page(""))
+        self.assertEqual(out["status"], "lost")
+
+
 class Site(unittest.TestCase):
     def tearDown(self):
         bl.set_site("example.org")

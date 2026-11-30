@@ -73,6 +73,9 @@ DEFAULT_DIR = Path("backlinks")
 # The site whose backlinks are tracked. Set once per run by set_site(), from
 # the ledger's "site" field or --site. Functions that take target=None use it.
 TARGET_HOST: str | None = None
+# The host exactly as configured (www kept). Bing verifies www and non-www as
+# separate properties, so its siteUrl must match what the owner registered.
+SITE_AS_GIVEN: str | None = None
 BING_API = "https://ssl.bing.com/webmaster/api.svc/json/"
 OVERDUE_DAYS = 14
 MAX_BING_PAGES = 50          # GetLinkCounts / GetUrlLinks pagination cap
@@ -86,11 +89,15 @@ USER_AGENT = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 
 def set_site(site: str) -> str:
     """Set the tracked site from a host or URL ("example.org", "https://www.example.org/")."""
-    global TARGET_HOST
-    host = registrable_host((site or "").strip())
+    global TARGET_HOST, SITE_AS_GIVEN
+    text = (site or "").strip()
+    host = registrable_host(text)
     if not host or "." not in host or any(c in host for c in "/ :?#@"):
         raise ValueError(f"not a site host: {site!r}")
+    given = (urlsplit(text).hostname if "://" in text else text) or host
+    given = given.lower().rstrip(".")
     TARGET_HOST = host
+    SITE_AS_GIVEN = given if registrable_host(given) == host else host
     return host
 
 
@@ -102,7 +109,8 @@ def _target(target: str | None = None) -> str:
 
 
 def bing_site() -> str:
-    return f"https://{_target()}/"
+    _target()
+    return f"https://{SITE_AS_GIVEN or TARGET_HOST}/"
 
 
 def data_dir(root: Path) -> Path:
@@ -283,7 +291,8 @@ def fetch_page(url: str, timeout: int = 30) -> dict:
 def load_json(path: Path, default):
     if not path.exists():
         return default
-    return json.loads(path.read_text(encoding="utf-8"))
+    # utf-8-sig: Windows editors and PowerShell 5.1 save JSON with a BOM.
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
 def write_json(path: Path, obj) -> None:
