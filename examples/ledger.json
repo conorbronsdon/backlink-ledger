@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "site": "example.org",
+  "about": "Backlink ledger: every link to the site that someone promised or said is live. You edit id, label, kind, page_url, expected_target, promised_on, source, evidence, note and no_follow_up. `backlink_ledger.py check` writes status, last_check, transitions, first_verified_live and last_verified_live.",
+  "entries": [
+    {
+      "id": "partner-press-page",
+      "label": "Partner Co press page",
+      "kind": "guest-company",
+      "page_url": "https://partner.example/press",
+      "expected_target": "https://example.org/episodes/12-partner/",
+      "promised_on": "2026-01-01",
+      "source": "email from their comms lead",
+      "evidence": "",
+      "note": "They said the episode would go on the press page after launch."
+    },
+    {
+      "id": "roundup-best-shows",
+      "label": "Roundup: best shows of the year",
+      "kind": "listicle",
+      "page_url": "https://roundup.example/best-shows",
+      "expected_target": "https://example.org/",
+      "promised_on": "2026-01-15",
+      "source": "reply on the outreach thread",
+      "evidence": "",
+      "note": ""
+    },
+    {
+      "id": "friend-newsletter",
+      "label": "A friend's newsletter",
+      "kind": "newsletter",
+      "page_url": null,
+      "expected_target": "https://example.org/",
+      "promised_on": "2026-01-05",
+      "source": "said in conversation",
+      "evidence": "",
+      "note": "No URL yet, so the entry stays promised and nothing is fetched.",
+      "no_follow_up": {
+        "date": "2026-01-10",
+        "by": "Sam",
+        "reason": "Keeping the ask for a bigger collaboration later."
+      }
+    }
+  ]
+}
