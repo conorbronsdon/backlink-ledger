@@ -183,6 +183,30 @@ class CheckEntry(unittest.TestCase):
         self.assertEqual(out["status"], "live")
         self.assertEqual(out["last_check"]["error"], "HTTP 404")
 
+    def test_fetch_failure_keeps_promised_and_lost_states_too(self):
+        for status in ("promised", "lost"):
+            for fetcher in (failure(), failure(status=503, error="HTTP 503")):
+                with self.subTest(status=status):
+                    out = bl.check_entry(entry(status=status), TODAY, fetcher)
+                    self.assertEqual(out["status"], status)
+                    self.assertNotIn("transitions", out)
+                    self.assertIsNone(out["last_check"]["found"])
+
+    def test_truncated_page_without_a_link_never_marks_a_live_link_lost(self):
+        truncated = lambda url: {"http_status": 200, "final_url": url, "html": NO_LINK_PAGE,
+                                 "truncated": True, "error": None}
+        out = bl.check_entry(entry(status="live"), TODAY, truncated)
+        self.assertEqual(out["status"], "live")
+        self.assertNotIn("transitions", out)
+        self.assertIn("page truncated", out["last_check"]["error"])
+
+    def test_expected_target_is_a_plain_prefix_match(self):
+        html = '<a href="https://example.org/episodes/12-partner/">x</a>'
+        short = bl.check_entry(entry(expected_target="https://example.org/episodes/1"), TODAY, page(html))
+        self.assertTrue(short["last_check"]["expected_target_found"])
+        slashed = bl.check_entry(entry(expected_target="https://example.org/episodes/1/"), TODAY, page(html))
+        self.assertFalse(slashed["last_check"]["expected_target_found"])
+
     def test_entry_without_page_url_is_unverifiable_not_lost(self):
         out = bl.check_entry(entry(page_url=None), TODAY, page(DOFOLLOW_PAGE))
         self.assertEqual(out["status"], "promised")
