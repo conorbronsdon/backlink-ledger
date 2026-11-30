@@ -67,7 +67,7 @@ The checker writes `status`, `last_check`, `transitions`, `first_verified_live`,
 | Page returns 200 with no link, and was live before | **lost** |
 | Fetch fails, returns non-200, or there is no `page_url` | state unchanged; the failure is recorded |
 
-A blocked or broken fetch is never reported as a lost link.
+A failed fetch or a non-200 response is never reported as a lost link. A page that returns 200 with an empty body or a bot-challenge page is read as having no link, so a live entry behind one will show as lost until the real page is served again.
 
 A promised entry more than 14 days past `promised_on` is flagged **overdue** in the summary. That is your follow-up list. An entry with `no_follow_up` is never overdue, is still checked, and still counts if the link appears.
 
@@ -89,6 +89,8 @@ Some sites ship their links inside a JSON payload and build the `<a>` in the bro
 | `backlink_ledger` | Referring domains this tool verified itself, and how many are dofollow | Nothing |
 
 A source that fails writes a record with `status: "error"` and no metrics, so a broken reader never looks like a real zero. Without a Bing key, the two Bing sources record an error, `run` and `count` exit 1, and the ledger check and summary still complete. Use `check` on its own if you never want the Bing sources.
+
+Bing treats `www.example.org` and `example.org` as separate properties. Write `site` the way the property is verified in Bing Webmaster Tools; link matching folds `www.` either way.
 
 Set the key with `BING_WEBMASTER_API_KEY`, or point `BING_WEBMASTER_API_KEY_FILE` at a file that holds it. The key is never printed, logged or written.
 
@@ -118,7 +120,7 @@ python backlink_ledger.py summary              # regenerate summary.md
 ## What it does not do
 
 - It does not discover links you weren't told about. Use the Bing and Search Console counts for that.
-- It does not run JavaScript, log in, or get past bot protection. A page it cannot read keeps its last state.
+- It does not run JavaScript, log in, or get past bot protection. A page it cannot fetch keeps its last state.
 - It does not send follow-up emails. It tells you which promises are overdue.
 - It does not tell your own pages from other people's. A `page_url` on your own domain or a subdomain of it, or one that redirects there, counts its navigation links as live backlinks. List other sites only.
 

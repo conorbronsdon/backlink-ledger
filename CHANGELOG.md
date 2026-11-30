@@ -6,6 +6,14 @@ All notable changes to backlink-ledger are documented here. The format follows
 
 ## Unreleased
 
+### Fixed
+
+- `ledger.json` and `history.json` saved with a UTF-8 byte-order mark now load.
+- A site configured as `www.example.org` keeps the `www.` in the Bing `siteUrl`,
+  so the Bing sources work for properties verified that way.
+- README: a 200 response with an empty body or a bot-challenge page is read as
+  "no link"; only a failed fetch or a non-200 response keeps the last state.
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
