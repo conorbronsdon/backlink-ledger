@@ -140,6 +140,12 @@ The tests use fixture pages and fake Bing responses. They make no network calls.
 
 *This is an independent personal project, not affiliated with, sponsored by, or endorsed by any company. All views expressed are my own.*
 
+## More from me
+
+- [avoid-ai-writing](https://github.com/conorbronsdon/avoid-ai-writing): a skill that audits and rewrites text to remove AI writing patterns.
+- [What I'm building](https://conorbronsdon.com/builds/?utm_source=github&utm_medium=referral&utm_campaign=repo-readme&utm_content=backlink-ledger): agent skills, MCP servers and creator tools.
+- [Chain of Thought](https://chainofthought.show/?utm_source=github&utm_medium=referral&utm_campaign=repo-readme&utm_content=backlink-ledger): conversations with the people shipping AI systems.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
