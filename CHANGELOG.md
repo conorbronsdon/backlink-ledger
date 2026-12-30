@@ -8,6 +8,8 @@ All notable changes to backlink-ledger are documented here. The format follows
 
 ### Fixed
 
+- A comma-separated `rel` such as `nofollow,ugc` is recorded as not followed. It
+  was reported as dofollow and counted in the dofollow referring domains.
 - `ledger.json` and `history.json` saved with a UTF-8 byte-order mark now load.
 - A site configured as `www.example.org` keeps the `www.` in the Bing `siteUrl`,
   so the Bing sources work for properties verified that way.

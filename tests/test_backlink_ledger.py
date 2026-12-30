@@ -83,6 +83,20 @@ class ParseLinks(unittest.TestCase):
             ("https://www.example.org/podcast/1-a/", ["ugc"], False)])
         self.assertEqual(bl.link_kind(got["links"]), "nofollow/ugc")
 
+    def test_comma_separated_rel_is_not_dofollow(self):
+        for rel in ("nofollow,ugc", "ugc, nofollow", "noopener,sponsored"):
+            with self.subTest(rel=rel):
+                links = bl.parse_links(f'<a rel="{rel}" href="https://example.org/">x</a>',
+                                       "https://partner.example/")["links"]
+                self.assertEqual([link["follow"] for link in links], [False])
+                self.assertNotIn("dofollow", bl.link_kind(links))
+
+    def test_comma_separated_rel_without_a_nofollow_value_is_still_dofollow(self):
+        links = bl.parse_links('<a rel="noopener,noreferrer" href="https://example.org/">x</a>',
+                               "https://partner.example/")["links"]
+        self.assertEqual(bl.link_kind(links), "dofollow")
+        self.assertEqual(links[0]["rel"], ["noopener", "noreferrer"])
+
     def test_one_followed_link_makes_the_page_dofollow(self):
         got = bl.parse_links(SPONSORED_AND_FOLLOWED, "https://example.com/")
         self.assertEqual([l["follow"] for l in got["links"]], [False, True])
