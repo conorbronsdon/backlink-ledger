@@ -73,7 +73,7 @@ A promised entry more than 14 days past `promised_on` is flagged **overdue** in 
 
 ### Dofollow, nofollow and JS-rendered pages
 
-A link whose `rel` contains `nofollow`, `ugc` or `sponsored` is recorded as not followed. So is every link on a page with `<meta name="robots" content="nofollow">`.
+A link whose `rel` contains `nofollow`, `ugc` or `sponsored`, in a space- or comma-separated list, is recorded as not followed. So is every link on a page with `<meta name="robots" content="nofollow">`.
 
 Some sites ship their links inside a JSON payload and build the `<a>` in the browser. The checker reads server HTML only and does not run a browser. When your URL appears inside a `<script>` body with no anchor, the entry counts as live with `evidence_type: "page_data"`. It is not counted as dofollow, because its `rel` cannot be read. A URL in an HTML comment, an `<img src>` or plain text is not a link.
 

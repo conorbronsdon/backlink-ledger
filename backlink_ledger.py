@@ -194,7 +194,9 @@ def parse_links(html: str, page_url: str, target: str | None = None) -> dict:
             continue
         if parts.scheme not in ("http", "https") or not is_target_host(hostname, target):
             continue
-        rel_tokens = sorted({t for t in rel.lower().split() if t})
+        # Google reads rel as a space- or comma-separated list; splitting on spaces
+        # alone would report rel="nofollow,ugc" as dofollow.
+        rel_tokens = sorted({t for t in re.split(r"[\s,]+", rel.lower()) if t})
         key = (absolute, tuple(rel_tokens))
         if key in seen:
             continue
